@@ -2,31 +2,142 @@
 
 渋谷区のデジタル地域通貨「ハチペイ」の **ふるさと納税ポイント** が使える店舗を地図で表示する、GitHub Pages 用の SPA です。
 
-- 地図: [Leaflet](https://leafletjs.com/) と [地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)（OpenStreetMap にも切替可）。APIキーは不要です。
-- 地図の下に、基準地点（現在地・クリックした地点・ピンの位置・地図の中心）から近い店舗の上位20件を表示します。
-- 店名、住所、分類で絞り込めます。
+**公開URL: https://yugo-yamamoto.github.io/hachipay-map/**
 
-## データ
+> 非公式のマップです。渋谷区・ハチペイ運営とは関係ありません。
+> 最新・正確な情報は [ハチペイ公式の店舗検索](https://www.hachi-pay.tokyo/shop/furusato/) やハチペイアプリで確認してください。
 
-- 元データ: [ハチペイ公式 ふるさと納税ポイント利用可能店舗](https://www.hachi-pay.tokyo/shop/furusato/)（公式サイトの検索で使われている API）
-- 緯度経度: 住所を [国土地理院 住所検索API](https://msearch.gsi.go.jp/address-search/AddressSearch) でジオコーディングしたもの。`data/geocode_cache.json` にキャッシュします。
-- 更新: `.github/workflows/update-data.yml` が毎日 03:00（日本時間）に公式データを確認します（Actions から手動でも実行できます）。
-  店舗の中身が前回から変わったときだけ `data/shops.json` を書き換えてコミットします。
-- 画面の「店舗データ: YYYY/MM/DD 時点」は、公式の店舗情報が前回から変わったのを見つけた日です。
-  公式APIは更新日時を返さないため、この日付で代わりにしています（`shops.json` の `changed`）。
+## できること
 
-手元で更新する場合:
+- 利用できる店舗（約2,000件）を地図に表示します（近い店舗はまとめて件数で表示）。
+- 地図の下に、基準地点から近い店舗の **上位20件** を距離つきで表示します。
+  基準地点は「現在地」「地図をクリックした地点」「ピンをドラッグした地点」「地図の中心」から選べます。最初は渋谷駅です。
+- 店名・住所での絞り込み、大分類・中分類での絞り込みができます。
+- 各店舗から Googleマップを開けます（道案内用のリンクのみ。Googleの地図やAPIは使っていません）。
+- 画面下の「イベントログ」で動作を確認でき、ログをクリップボードにコピーできます。
+
+地図は [Leaflet](https://leafletjs.com/) と [地理院タイル](https://maps.gsi.go.jp/development/ichiran.html) を使っています（OpenStreetMap にも切替可）。APIキーや料金は不要です。
+
+## ファイル構成
+
+| パス | 内容 |
+|---|---|
+| `index.html` | SPA 本体（ビルド不要。Leaflet は CDN から読み込み） |
+| `data/shops.json` | 店舗データ（画面が読み込むファイル） |
+| `data/geocode_cache.json` | 住所 → 緯度経度のキャッシュ |
+| `scripts/fetch_shops.py` | 公式データを取得して `data/shops.json` を作るスクリプト |
+| `.github/workflows/update-data.yml` | 毎日データを確認・更新する GitHub Actions |
+| `.nojekyll` | GitHub Pages で Jekyll の処理をさせないための空ファイル |
+
+## データ更新の仕組み
+
+```mermaid
+flowchart TD
+    A["GitHub Actions<br>毎日 03:00 JST（手動実行も可）"] --> B["scripts/fetch_shops.py"]
+    B --> C["① 公式APIから全店舗を取得<br>（20件ずつ、約105ページ）"]
+    C --> D["② 緯度経度を付ける<br>キャッシュ → なければ国土地理院API"]
+    D --> E{"③ 前回の shops.json と<br>中身が同じ？"}
+    E -- 同じ --> F["何も書き換えない<br>→ コミットなし"]
+    E -- 違う --> G["shops.json を書き換え<br>changed = 今日の日付"]
+    G --> H["Actions がコミットして push"]
+    H --> I["GitHub Pages が自動で再公開"]
+```
+
+### ① 公式APIから全店舗を取得
+
+- 取得元は、公式サイトの店舗検索ページ（`/shop/furusato/`）が内部で使っている API です。
+  `https://i0zhcu8mz1.execute-api.ap-northeast-1.amazonaws.com/prod/shibuya/shops?is_furusato=1`
+- 1回に20件しか返らないため、レスポンスの `cursor` を使って最後のページまで順にたどります（1ページごとに0.5秒待ちます）。
+- `cursor` の中身は base64 の JSON です。その中の `previousKeys`（「前へ」用の履歴）はページごとに増えるので、
+  そのまま使うと URL が長くなり、20ページ目あたりで `422` エラーになります。そのため毎回 `previousKeys` を空にしてから次のページを取っています。
+- 削除フラグ（`del_flg=1`）の店舗と、重複している店舗は除きます。
+
+### ② 緯度経度を付ける
+
+公式データには緯度経度がほぼ入っていないため、住所から割り出します。
+
+1. 公式データに緯度経度が入っていて、渋谷区の範囲内ならそれを使います。
+2. なければ、住所（`東京都渋谷区` + 番地）を [国土地理院 住所検索API](https://msearch.gsi.go.jp/address-search/AddressSearch) で調べます。
+   結果は `data/geocode_cache.json` に保存し、2回目以降は API を呼びません（新しい店舗の分だけ呼びます）。
+3. 結果が渋谷区の範囲外だったら誤りとみなし、住所を丁目まで切り詰めて（例: `道玄坂2-29-18` → `道玄坂2丁目`）もう一度調べます。
+
+公式データの都道府県欄に誤り（例: 「神奈川県渋谷区」）があることがあるため、住所の「東京都渋谷区」は固定で付けています。
+位置は住所からの推定なので、建物単位では多少ずれることがあります。
+
+### ③ 前回と比べて、変わったときだけ更新
+
+- 今回取得した店舗の一覧と、前回の `data/shops.json` の店舗の一覧を比べます（店舗IDの順に並べて比較）。
+- **同じとき**: ファイルを書き換えません。そのため Actions はコミットせず、日付も変わりません。
+- **違うとき**: `data/shops.json` を書き換え、`changed` を今日の日付にします。Actions がコミットして push すると、GitHub Pages が自動で再公開します。
+- **安全装置**: 取得できた件数が前回の半分未満のときは、API の不調などで取得に失敗したとみなし、保存せずにエラー終了します（店舗が大量に消えたデータが公開されるのを防ぐため）。
+
+### 画面の「店舗データ: YYYY/MM/DD 時点」の意味
+
+**公式の店舗情報が前回から変わったのを、このマップが見つけた日** です。
+
+公式 API は一覧の更新日時を返さないため（レスポンスヘッダーにも `Last-Modified` などはありません）、この日付で代わりにしています。
+毎日確認しているので、公式側が実際に更新した日とのずれは最大1日です。
+
+参考: 公式サイトにある店舗一覧の PDF には「2026/12/08 現在」のように日付が書かれていますが、
+PDF は手作業で作り直されているもので、このマップが使っている API の日付ではありません。
+
+### `data/shops.json` の形式
+
+```json
+{
+  "changed": "2026-12-18",
+  "source": "https://www.hachi-pay.tokyo/shop/furusato/",
+  "count": 2084,
+  "shops": [
+    {
+      "id": "5187", "name": "95YOOYA", "kana": "95ヨーヤ",
+      "cat1": "飲食", "cat2": "外国料理", "cat3": "ミャンマー料理",
+      "zip": "150-0013", "addr": "東京都渋谷区恵比寿4-22-7", "bldg": "イーストスクエア1F",
+      "tel": "03-6277-0718", "start": "2025-11-18",
+      "lat": 35.64, "lng": 139.71
+    }
+  ]
+}
+```
+
+`start` は公式データの加盟開始日です。
+
+### GitHub Actions（`.github/workflows/update-data.yml`）
+
+- 実行タイミング: 毎日 03:00（日本時間、cron `0 18 * * *` UTC）と、Actions タブからの手動実行（「Update shop data」→「Run workflow」）。
+- 処理: `uv run scripts/fetch_shops.py` を実行し、`data/shops.json` に差分があるときだけ `github-actions[bot]` としてコミット・push します。
+- 書き込み権限は workflow の `permissions: contents: write` で付けています。
+- 失敗したときは Actions の一覧に赤い印が付き、GitHub から通知が来ます。
+
+## 手元で動かす
+
+[uv](https://docs.astral.sh/uv/) があれば、追加のインストールは不要です（依存ライブラリはスクリプト先頭の PEP 723 メタデータで指定）。
 
 ```bash
+# データを取得・更新（約2分。新しい店舗があればジオコーディングの分だけ長くなる）
 uv run scripts/fetch_shops.py
-```
 
-## ローカルで確認
-
-```bash
+# 画面を確認
 uv run --no-project python -m http.server 8000
+# → http://localhost:8000/ を開く
 ```
 
-## GitHub Pages で公開
+## GitHub Pages の設定
 
-リポジトリの Settings → Pages で「Deploy from a branch」を選び、`main` ブランチの `/ (root)` を指定してください。
+リポジトリの Settings → Pages で「Deploy from a branch」、`main` ブランチの `/ (root)` を指定しています。
+`main` に push されると自動で再公開されます。
+
+## うまく動かないとき
+
+| 症状 | 考えられる原因 |
+|---|---|
+| Actions が「API取得に失敗しました」で止まる | 公式 API の一時的な不調、または API の URL・仕様の変更。公式の店舗検索ページの JS（`/shop/furusato/main.js`、`/assets/js/utils.js`）で API の URL を確認する |
+| 「店舗数が前回の半分未満です」で止まる | 取得が途中で失敗した可能性。時間をおいて再実行する。本当に店舗が減った場合は、手元で `data/shops.json` を消してから実行する |
+| 地図上で店舗の位置がおかしい | 住所からの推定がずれている。`data/geocode_cache.json` の該当住所を直すか消して再実行する |
+| 画面の日付が変わらない | 公式の店舗情報が変わっていない（正常）。Actions の実行履歴で毎日動いているかを確認する |
+
+## 出典・ライセンス
+
+- 店舗データ: [ハチペイ](https://www.hachi-pay.tokyo/)（渋谷区）
+- 地図: [地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)（国土地理院）、[OpenStreetMap](https://www.openstreetmap.org/copyright) contributors
+- 位置の推定: [国土地理院 住所検索API](https://msearch.gsi.go.jp/address-search/AddressSearch)
