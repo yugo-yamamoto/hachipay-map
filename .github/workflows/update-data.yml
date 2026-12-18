@@ -14,8 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv run scripts/fetch_shops.py
+      - name: Fetch shop data
+        run: uv run scripts/fetch_shops.py
+        env:
+          # 店舗が変わったとき、スクリプトが追加・削除・変更の要約をここに書く
+          COMMIT_MSG_FILE: ${{ runner.temp }}/commit_msg.txt
       - name: Commit if changed
+        env:
+          COMMIT_MSG_FILE: ${{ runner.temp }}/commit_msg.txt
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -23,5 +29,7 @@ jobs:
           if git diff --cached --quiet -- data/shops.json; then
             echo "no shop changes"; git reset -q
           else
-            git commit -m "Update shop data $(date -u +%F)" && git push
+            [ -s "$COMMIT_MSG_FILE" ] || echo "Update shop data $(date -u +%F)" > "$COMMIT_MSG_FILE"
+            cat "$COMMIT_MSG_FILE"
+            git commit -F "$COMMIT_MSG_FILE" && git push
           fi

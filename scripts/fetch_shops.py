@@ -11,6 +11,7 @@
 """
 import base64
 import json
+import os
 import sys
 import time
 from datetime import datetime, timezone, timedelta
@@ -168,31 +169,79 @@ def main():
             "lng": lng,
         })
     CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=0), "utf-8")
-    shops.sort(key=lambda x: (int(x["id"]) if str(x["id"]).isdigit() else 0, x["name"] or ""))
+    shops.sort(key=sort_key)
 
     # 前回のデータと店舗の中身を比べ、変わったときだけ日付を更新する。
     # APIは更新日時を返さないため、「中身が変わったのを見つけた日」をデータの日付とする。
-    prev = json.loads(OUT.read_text("utf-8")) if OUT.exists() else {}
-    prev_shops = prev.get("shops") or []
+    old_text = OUT.read_text("utf-8") if OUT.exists() else ""
+    prev = json.loads(old_text) if old_text else {}
+    prev_shops = sorted(prev.get("shops") or [], key=sort_key)
     if prev_shops and len(shops) < len(prev_shops) * 0.5:
         raise SystemExit(f"店舗数が前回の半分未満です（{len(prev_shops)} → {len(shops)}）。取得失敗とみなして保存しません")
     jst = timezone(timedelta(hours=9))
     prev_changed = (prev.get("changed") or prev.get("updated") or "")[:10]
-    if prev_shops and shops == sorted(prev_shops, key=lambda x: (int(x["id"]) if str(x["id"]).isdigit() else 0, x["name"] or "")) and prev_changed:
+    if prev_shops and shops == prev_shops and prev_changed:
         changed = prev_changed
         print(f"店舗データに変化なし（最終変更 {changed}）")
-        if "changed" in prev and prev.get("shops") == shops:
-            return  # ファイルを書き換えない（コミットも発生しない）
     else:
         changed = datetime.now(jst).date().isoformat()
         print(f"店舗データが変わりました → {changed}")
-    OUT.write_text(json.dumps({
-        "changed": changed,
-        "source": "https://www.hachi-pay.tokyo/shop/furusato/",
-        "count": len(shops),
-        "shops": shops,
-    }, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        summary = summarize(prev_shops, shops)
+        print(summary)
+        # GitHub Actions のコミットメッセージ用（COMMIT_MSG_FILE が指定されたときだけ書く）
+        if os.environ.get("COMMIT_MSG_FILE"):
+            Path(os.environ["COMMIT_MSG_FILE"]).write_text(
+                f"Update shop data {changed}（{len(prev_shops)} → {len(shops)} 件）\n\n{summary}\n", "utf-8")
+
+    new_text = dump_shops(changed, shops)
+    if new_text == old_text:
+        return  # ファイルを書き換えない（コミットも発生しない）
+    OUT.write_text(new_text, "utf-8")
     print(f"saved {len(shops)} shops ({ng} without coordinates) -> {OUT}")
+
+
+def sort_key(x):
+    return (int(x["id"]) if str(x["id"]).isdigit() else 0, x["name"] or "")
+
+
+def dump_shops(changed, shops):
+    """1店舗を1行にして書き出す（Git の差分で、どの店が変わったかを読めるようにするため）。"""
+    head = json.dumps({"changed": changed,
+                       "source": "https://www.hachi-pay.tokyo/shop/furusato/",
+                       "count": len(shops)}, ensure_ascii=False, separators=(",", ":"))
+    lines = ",\n".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) for x in shops)
+    return head[:-1] + ',"shops":[\n' + lines + "\n]}\n"
+
+
+FIELD_LABELS = {"name": "店名", "kana": "読み", "cat1": "大分類", "cat2": "中分類", "cat3": "小分類",
+                "zip": "郵便番号", "addr": "住所", "bldg": "建物", "tel": "電話", "start": "加盟開始日",
+                "lat": "緯度", "lng": "経度"}
+
+
+def summarize(old, new, limit=30):
+    """前回との違いを、コミットメッセージ向けの文章にまとめる。"""
+    o = {x["id"]: x for x in old}
+    n = {x["id"]: x for x in new}
+    added = [n[k] for k in n if k not in o]
+    removed = [o[k] for k in o if k not in n]
+    changed = [(o[k], n[k]) for k in n if k in o and o[k] != n[k]]
+
+    def block(title, items):
+        out = [f"{title}: {len(items)}件"]
+        out += [f"- {s}" for s in items[:limit]]
+        if len(items) > limit:
+            out.append(f"- ほか {len(items) - limit} 件")
+        return out
+
+    lines = []
+    lines += block("追加", [f"{x['name']}（{x['cat3']}／{x['addr']}）" for x in added])
+    lines += block("削除", [f"{x['name']}（{x['cat3']}／{x['addr']}）" for x in removed])
+    ch = []
+    for a, b in changed:
+        diffs = [f"{FIELD_LABELS.get(f, f)}: {a.get(f)} → {b.get(f)}" for f in b if a.get(f) != b.get(f)]
+        ch.append(f"{b['name']}（{'、'.join(diffs)}）")
+    lines += block("変更", ch)
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

@@ -93,22 +93,18 @@ PDF は手作業で作り直されているもので、このマップが使っ�
 
 ### `data/shops.json` の形式
 
-```json
-{
-  "changed": "2026-12-18",
-  "source": "https://www.hachi-pay.tokyo/shop/furusato/",
-  "count": 2084,
-  "shops": [
-    {
-      "id": "5187", "name": "95YOOYA", "kana": "95ヨーヤ",
-      "cat1": "飲食", "cat2": "外国料理", "cat3": "ミャンマー料理",
-      "zip": "150-0013", "addr": "東京都渋谷区恵比寿4-22-7", "bldg": "イーストスクエア1F",
-      "tel": "03-6277-0718", "start": "2025-11-18",
-      "lat": 35.64, "lng": 139.71
-    }
-  ]
-}
+Git の差分でどの店が変わったかを読めるように、**1店舗を1行** にして書き出しています（JSON としては普通に読めます）。
+店舗は店舗IDの順に並べているので、店が増えたり変わったりしても、関係ない行は動きません。
+
 ```
+{"changed":"2026-12-18","source":"https://www.hachi-pay.tokyo/shop/furusato/","count":2084,"shops":[
+{"id":"4","name":"Counter Sharing imantokoro","kana":"カウンターシェアリングイマントコロ","cat1":"飲食",...,"lat":35.66,"lng":139.69},
+{"id":"5","name":"...", ...},
+...
+]}
+```
+
+各店舗の項目: `id`（店舗ID）、`name`、`kana`、`cat1`〜`cat3`（大・中・小分類）、`zip`、`addr`、`bldg`（建物名）、`tel`、`start`（加盟開始日）、`lat`、`lng`。
 
 `start` は公式データの加盟開始日です。
 
@@ -116,6 +112,20 @@ PDF は手作業で作り直されているもので、このマップが使っ�
 
 - 実行タイミング: 毎日 03:00（日本時間、cron `0 18 * * *` UTC）と、Actions タブからの手動実行（「Update shop data」→「Run workflow」）。
 - 処理: `uv run scripts/fetch_shops.py` を実行し、`data/shops.json` に差分があるときだけ `github-actions[bot]` としてコミット・push します。
+- コミットメッセージには、前回からの変更の要約が入ります（各30件まで。それ以上は「ほか N 件」）。
+
+  ```
+  Update shop data 2026-12-18（2082 → 2084 件）
+
+  追加: 2件
+  - zum（美容／東京都渋谷区西原2丁目35番1号）
+  - アテ スタンド タギル（その他／東京都渋谷区代々木4-11-16）
+  削除: 0件
+  変更: 0件
+  ```
+
+  変更があった店は「店名（電話: 旧 → 新、住所: 旧 → 新）」のように、変わった項目だけを書きます。
+  細かい中身は、そのコミットの `data/shops.json` の差分（1店1行）で確認できます。
 - 書き込み権限は workflow の `permissions: contents: write` で付けています。
 - 失敗したときは Actions の一覧に赤い印が付き、GitHub から通知が来ます。
 - README 先頭のバッジは、この workflow の最後の実行結果です（緑の passing＝成功、赤の failing＝失敗）。クリックすると実行の一覧が開きます。
