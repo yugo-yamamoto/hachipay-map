@@ -1,5 +1,8 @@
 name: Update shop data
 
+# Node.js で動く部品（actions/checkout、astral-sh/setup-uv など）は使わず、
+# シェルのコマンドだけで動かす。Node.js の版の切り替えによる警告や動作の変化を避けるため。
+
 on:
   schedule:
     - cron: "0 18 * * *"   # 毎日 03:00 JST
@@ -12,16 +15,29 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          # 依存ライブラリはスクリプト先頭（PEP 723）に書いているので、スクリプトの変更でキャッシュを作り直す
-          cache-dependency-glob: scripts/*.py
+      - name: Checkout (git clone)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # GITHUB_TOKEN を付けて取得する。push にも同じ設定を使う
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git log -1 --oneline
+
+      - name: Install uv (pipx)
+        run: |
+          # uv はランナーに入っていないので、PyPI から版を固定して入れる（pipx はランナーに入っている）
+          pipx install uv==0.14.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       - name: Fetch shop data
-        run: uv run scripts/fetch_shops.py
+        run: |
+          uv --version
+          uv run scripts/fetch_shops.py
         env:
           # 店舗が変わったとき、スクリプトが追加・削除・変更の要約をここに書く
           COMMIT_MSG_FILE: ${{ runner.temp }}/commit_msg.txt
+
       - name: Commit if changed
         env:
           COMMIT_MSG_FILE: ${{ runner.temp }}/commit_msg.txt
