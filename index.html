@@ -15,6 +15,7 @@
   header h1 { margin:0; font-size:18px; }
   header .sub { font-size:12px; opacity:.9; }
   header .hint { font-size:11px; opacity:.85; }
+  header a { color:#fff; }
   .controls { display:flex; flex-wrap:wrap; gap:8px; padding:8px 14px; background:#fff; border-bottom:1px solid var(--line); align-items:center; }
   .controls input, .controls select, .controls button { font:inherit; font-size:14px; padding:6px 8px; border:1px solid #bbb; border-radius:6px; background:#fff; }
   .controls button { cursor:pointer; }
@@ -45,7 +46,7 @@
 <body>
 <header>
   <h1>ハチペイ ふるさと納税ポイント 利用可能店舗マップ</h1>
-  <div class="sub">渋谷区 ／ 店舗データ: <span id="changed">-</span> 時点<span class="hint">（公式の店舗情報が前回から変わった日）</span></div>
+  <div class="sub">渋谷区 ／ 店舗データ: <span id="changed">-</span> 時点<span class="hint">（公式の店舗情報が前回から変わった日）</span> ／ <a href="https://github.com/yugo-yamamoto/hachipay-map#readme" target="_blank" rel="noopener">このマップについて（GitHub）</a></div>
 </header>
 
 <div class="controls">
@@ -65,6 +66,7 @@
   <p class="note">
     ※ 地図をクリックするか、ピンをドラッグすると、その地点から近い順に並び替えます。距離は直線距離です。<br>
     ※ 店舗の位置は住所から国土地理院のジオコーダで割り出したもので、多少ずれることがあります。最新の情報は<a href="https://www.hachi-pay.tokyo/shop/furusato/" target="_blank" rel="noopener">ハチペイ公式の店舗検索</a>で確認してください。<br>
+    ※ このマップは非公式です。データの取得・更新の仕組みは<a href="https://github.com/yugo-yamamoto/hachipay-map#readme" target="_blank" rel="noopener">GitHub の README</a> にまとめています。<br>
     ※ ふるさと納税ポイントは物品の購入には使えません（飲食・理美容・宿泊などのサービスのみ）。
   </p>
   <details id="logwrap">
