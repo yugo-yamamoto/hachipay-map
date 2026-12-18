@@ -153,9 +153,26 @@ def main():
             "lng": lng,
         })
     CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=0), "utf-8")
+    shops.sort(key=lambda x: (int(x["id"]) if str(x["id"]).isdigit() else 0, x["name"] or ""))
+
+    # 前回のデータと店舗の中身を比べ、変わったときだけ日付を更新する。
+    # APIは更新日時を返さないため、「中身が変わったのを見つけた日」をデータの日付とする。
+    prev = json.loads(OUT.read_text("utf-8")) if OUT.exists() else {}
+    prev_shops = prev.get("shops") or []
+    if prev_shops and len(shops) < len(prev_shops) * 0.5:
+        raise SystemExit(f"店舗数が前回の半分未満です（{len(prev_shops)} → {len(shops)}）。取得失敗とみなして保存しません")
     jst = timezone(timedelta(hours=9))
+    prev_changed = (prev.get("changed") or prev.get("updated") or "")[:10]
+    if prev_shops and shops == sorted(prev_shops, key=lambda x: (int(x["id"]) if str(x["id"]).isdigit() else 0, x["name"] or "")) and prev_changed:
+        changed = prev_changed
+        print(f"店舗データに変化なし（最終変更 {changed}）")
+        if "changed" in prev and prev.get("shops") == shops:
+            return  # ファイルを書き換えない（コミットも発生しない）
+    else:
+        changed = datetime.now(jst).date().isoformat()
+        print(f"店舗データが変わりました → {changed}")
     OUT.write_text(json.dumps({
-        "updated": datetime.now(jst).isoformat(timespec="seconds"),
+        "changed": changed,
         "source": "https://www.hachi-pay.tokyo/shop/furusato/",
         "count": len(shops),
         "shops": shops,

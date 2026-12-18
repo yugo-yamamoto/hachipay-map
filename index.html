@@ -14,6 +14,7 @@
   header { padding:10px 14px; background:var(--main); color:#fff; }
   header h1 { margin:0; font-size:18px; }
   header .sub { font-size:12px; opacity:.9; }
+  header .hint { font-size:11px; opacity:.85; }
   .controls { display:flex; flex-wrap:wrap; gap:8px; padding:8px 14px; background:#fff; border-bottom:1px solid var(--line); align-items:center; }
   .controls input, .controls select, .controls button { font:inherit; font-size:14px; padding:6px 8px; border:1px solid #bbb; border-radius:6px; background:#fff; }
   .controls button { cursor:pointer; }
@@ -44,7 +45,7 @@
 <body>
 <header>
   <h1>ハチペイ ふるさと納税ポイント 利用可能店舗マップ</h1>
-  <div class="sub">渋谷区 ／ データ更新: <span id="updated">-</span></div>
+  <div class="sub">渋谷区 ／ 店舗データ: <span id="changed">-</span> 時点<span class="hint">（公式の店舗情報が前回から変わった日）</span></div>
 </header>
 
 <div class="controls">
@@ -194,9 +195,10 @@ $('cat2').onchange = applyFilter;
 
 // ---- 読み込み ----
 fetch('data/shops.json', { cache: 'no-cache' }).then(r => r.json()).then(d => {
-  $('updated').textContent = new Date(d.updated).toLocaleString('ja-JP');
+  const ch = d.changed || (d.updated || '').slice(0, 10);
+  $('changed').textContent = ch ? ch.replace(/-/g, '/') : '-';
   shops = d.shops.filter(s => s.lat != null && s.lng != null);
-  log('loaded', { total: d.count, withCoords: shops.length, updated: d.updated });
+  log('loaded', { total: d.count, withCoords: shops.length, changed: d.changed });
   shops.forEach(s => { s.marker = L.marker([s.lat, s.lng], { title: s.name }).bindPopup(popupHtml(s)); });
   const c1s = [...new Set(shops.map(s => s.cat1))].sort((a, b) => a.localeCompare(b, 'ja'));
   $('cat1').innerHTML = '<option value="">すべての大分類</option>' + c1s.map(v => `<option>${esc(v)}</option>`).join('');

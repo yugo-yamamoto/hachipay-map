@@ -2,7 +2,7 @@ name: Update shop data
 
 on:
   schedule:
-    - cron: "0 18 * * 0"   # 毎週月曜 03:00 JST
+    - cron: "0 18 * * *"   # 毎日 03:00 JST
   workflow_dispatch:
 
 permissions:

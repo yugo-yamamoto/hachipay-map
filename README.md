@@ -10,7 +10,10 @@
 
 - 元データ: [ハチペイ公式 ふるさと納税ポイント利用可能店舗](https://www.hachi-pay.tokyo/shop/furusato/)（公式サイトの検索で使われている API）
 - 緯度経度: 住所を [国土地理院 住所検索API](https://msearch.gsi.go.jp/address-search/AddressSearch) でジオコーディングしたもの。`data/geocode_cache.json` にキャッシュします。
-- 更新: `.github/workflows/update-data.yml` が毎週自動で更新します（Actions から手動でも実行できます）。
+- 更新: `.github/workflows/update-data.yml` が毎日 03:00（日本時間）に公式データを確認します（Actions から手動でも実行できます）。
+  店舗の中身が前回から変わったときだけ `data/shops.json` を書き換えてコミットします。
+- 画面の「店舗データ: YYYY/MM/DD 時点」は、公式の店舗情報が前回から変わったのを見つけた日です。
+  公式APIは更新日時を返さないため、この日付で代わりにしています（`shops.json` の `changed`）。
 
 手元で更新する場合:
 
