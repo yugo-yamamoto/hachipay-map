@@ -1,5 +1,7 @@
 # ハチペイ ふるさと納税ポイント 利用可能店舗マップ
 
+[![Update shop data](https://github.com/yugo-yamamoto/hachipay-map/actions/workflows/update-data.yml/badge.svg)](https://github.com/yugo-yamamoto/hachipay-map/actions/workflows/update-data.yml)
+
 渋谷区のデジタル地域通貨「ハチペイ」の **ふるさと納税ポイント** が使える店舗を地図で表示する、GitHub Pages 用の SPA です。
 
 **公開URL: https://yugo-yamamoto.github.io/hachipay-map/**
@@ -116,6 +118,8 @@ PDF は手作業で作り直されているもので、このマップが使っ�
 - 処理: `uv run scripts/fetch_shops.py` を実行し、`data/shops.json` に差分があるときだけ `github-actions[bot]` としてコミット・push します。
 - 書き込み権限は workflow の `permissions: contents: write` で付けています。
 - 失敗したときは Actions の一覧に赤い印が付き、GitHub から通知が来ます。
+- README 先頭のバッジは、この workflow の最後の実行結果です（緑の passing＝成功、赤の failing＝失敗）。クリックすると実行の一覧が開きます。
+  店舗データに変化がなくてコミットしなかった日も、取得と比較ができていれば「成功」です。
 
 ## 手元で動かす
 
