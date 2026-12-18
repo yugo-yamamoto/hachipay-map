@@ -127,6 +127,11 @@ Git の差分でどの店が変わったかを読めるように、**1店舗を1
   変更があった店は「店名（電話: 旧 → 新、住所: 旧 → 新）」のように、変わった項目だけを書きます。
   細かい中身は、そのコミットの `data/shops.json` の差分（1店1行）で確認できます。
 - 書き込み権限は workflow の `permissions: contents: write` で付けています。
+- **Node.js を使わない作り** にしています。`actions/checkout` や `astral-sh/setup-uv` のような Node.js で動く部品は使わず、
+  リポジトリの取得は `GITHUB_TOKEN` を付けた `git clone`、uv のインストールは `pipx install uv==<版>`（版は固定）で行います。
+  Node.js の版の切り替えで警告が出たり、動きが変わったりするのを避けるためです。
+  uv を新しい版にしたいときは、`update-data.yml` の版の番号を書き換えます。
+- GitHub Pages の公開（GitHub が自動で動かす `pages-build-deployment`）は GitHub が管理しているので、そちらでは Node.js の部品が使われています。
 - 失敗したときは Actions の一覧に赤い印が付き、GitHub から通知が来ます。
 - README 先頭のバッジは、この workflow の最後の実行結果です（緑の passing＝成功、赤の failing＝失敗）。クリックすると実行の一覧が開きます。
   店舗データに変化がなくてコミットしなかった日も、取得と比較ができていれば「成功」です。
