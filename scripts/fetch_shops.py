@@ -41,29 +41,44 @@ def trim_cursor(raw):
     return base64.b64encode(json.dumps(js, ensure_ascii=False, separators=(",", ":")).encode()).decode()
 
 
+def get_json(url):
+    for attempt in range(5):
+        try:
+            r = s.get(url, timeout=60)
+            r.raise_for_status()
+            return r.json()["result"]
+        except Exception as e:  # noqa: BLE001
+            print(f"  retry {attempt + 1}: {e}", file=sys.stderr)
+            time.sleep(3 * (attempt + 1))
+    raise SystemExit("API取得に失敗しました")
+
+
 def fetch_all():
-    rows, cursor, page = [], "", 0
-    while True:
-        url = f"{API}?is_furusato=1&name=&parent=&middle=&child=&search=&cursor={quote(cursor, safe='')}"
-        for attempt in range(5):
-            try:
-                r = s.get(url, timeout=30)
-                r.raise_for_status()
-                res = r.json()["result"]
+    """大分類ごとに1回ずつ取得する（接続先の負担を減らすため）。
+
+    大分類を指定すると、APIはページ分けせずにその分類の全件を返す（hasMoreData=false）。
+    大分類はIDではなく名前（例: 「飲食」）で指定する。公式ページのJSも同じ渡し方をしている。
+    大分類の一覧は毎回APIから取るので、ふるさと納税ポイントの店がほかの分類に増えても取りこぼさない。
+    1回の更新でのアクセス数: 大分類の一覧1回 + 大分類の数（現在5）。
+    """
+    cats = get_json(f"{API}/categories")
+    rows = []
+    for cat in cats:
+        name = cat["name"]
+        cursor = ""
+        while True:
+            url = (f"{API}?is_furusato=1&name=&parent={quote(name)}&middle=&child=&search="
+                   f"&cursor={quote(cursor, safe='')}")
+            res = get_json(url)
+            rows += res["data"]
+            print(f"{name}: +{len(res['data'])} (分類内 {res.get('totalCount')} 件 / 計 {len(rows)})")
+            meta = res["meta"]
+            # 通常は1回で終わる。API の仕様が変わってページ分けされた場合だけ続きをたどる
+            if not meta.get("hasMoreData") or not meta.get("cursor"):
                 break
-            except Exception as e:  # noqa: BLE001
-                print(f"  retry {attempt + 1}: {e}", file=sys.stderr)
-                time.sleep(3 * (attempt + 1))
-        else:
-            raise SystemExit("API取得に失敗しました")
-        rows += res["data"]
-        page += 1
-        print(f"page {page}: +{len(res['data'])} (計 {len(rows)} / {res['totalCount']})")
-        meta = res["meta"]
-        if not meta.get("hasMoreData") or not meta.get("cursor"):
-            break
-        cursor = trim_cursor(meta["cursor"])
-        time.sleep(0.5)
+            cursor = trim_cursor(meta["cursor"])
+            time.sleep(1)
+        time.sleep(1)
     return rows
 
 
