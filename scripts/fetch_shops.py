@@ -1,0 +1,167 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "requests",
+# ]
+# ///
+"""ハチペイ ふるさと納税ポイント利用可能店舗を公式サイトのAPIから取得し、
+国土地理院のジオコーダで緯度経度を付けて data/shops.json に保存する。
+
+使い方:  uv run scripts/fetch_shops.py
+"""
+import base64
+import json
+import sys
+import time
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from urllib.parse import quote, unquote
+
+import requests
+
+API = "https://i0zhcu8mz1.execute-api.ap-northeast-1.amazonaws.com/prod/shibuya/shops"
+GSI = "https://msearch.gsi.go.jp/address-search/AddressSearch?q="
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "data" / "shops.json"
+CACHE = ROOT / "data" / "geocode_cache.json"
+UA = {"User-Agent": "hachipay-map/1.0 (store map generator)",
+      "Origin": "https://www.hachi-pay.tokyo",
+      "Referer": "https://www.hachi-pay.tokyo/shop/furusato/"}
+
+s = requests.Session()
+s.headers.update(UA)
+
+
+def trim_cursor(raw):
+    """APIの cursor は URLエンコード済みの base64(JSON)。
+    previousKeys（「前へ」用の履歴）がページごとに増えて URL が長くなり、
+    20ページ程度で 422 になるため、空にしてから使う。"""
+    js = json.loads(base64.b64decode(unquote(raw)))
+    js["previousKeys"] = []
+    return base64.b64encode(json.dumps(js, ensure_ascii=False, separators=(",", ":")).encode()).decode()
+
+
+def fetch_all():
+    rows, cursor, page = [], "", 0
+    while True:
+        url = f"{API}?is_furusato=1&name=&parent=&middle=&child=&search=&cursor={quote(cursor, safe='')}"
+        for attempt in range(5):
+            try:
+                r = s.get(url, timeout=30)
+                r.raise_for_status()
+                res = r.json()["result"]
+                break
+            except Exception as e:  # noqa: BLE001
+                print(f"  retry {attempt + 1}: {e}", file=sys.stderr)
+                time.sleep(3 * (attempt + 1))
+        else:
+            raise SystemExit("API取得に失敗しました")
+        rows += res["data"]
+        page += 1
+        print(f"page {page}: +{len(res['data'])} (計 {len(rows)} / {res['totalCount']})")
+        meta = res["meta"]
+        if not meta.get("hasMoreData") or not meta.get("cursor"):
+            break
+        cursor = trim_cursor(meta["cursor"])
+        time.sleep(0.5)
+    return rows
+
+
+# 渋谷区のおおよその範囲（これを外れた座標は誤りとみなす）
+BBOX = (35.63, 35.70, 139.65, 139.73)
+
+
+def in_shibuya(lat, lng):
+    return BBOX[0] < lat < BBOX[1] and BBOX[2] < lng < BBOX[3]
+
+
+def address(r):
+    # 対象は渋谷区内の店舗のみ。pref 欄の誤記（神奈川県など）があるため都・区は固定する
+    shi = (r.get("addr_shi03") or "").strip().replace("東京都", "").replace("渋谷区", "")
+    return "東京都渋谷区" + shi
+
+
+def short_address(addr):
+    """番地まで含む住所で外れたとき用に、丁目までに切り詰める（例: 道玄坂2-29-18 → 道玄坂二丁目）"""
+    import re
+    m = re.match(r"(東京都渋谷区\D+?)(\d+)", addr)
+    return f"{m.group(1)}{m.group(2)}丁目" if m else None
+
+
+def geocode(addr, cache):
+    if addr in cache:
+        return cache[addr]
+    try:
+        r = s.get(GSI + quote(addr), timeout=30)
+        r.raise_for_status()
+        js = r.json()
+        if js:
+            lng, lat = js[0]["geometry"]["coordinates"]
+            cache[addr] = [round(lat, 6), round(lng, 6), js[0]["properties"].get("title", "")]
+        else:
+            cache[addr] = None
+    except Exception as e:  # noqa: BLE001
+        print(f"  geocode error {addr}: {e}", file=sys.stderr)
+        return None  # キャッシュしない（次回再試行）
+    time.sleep(0.3)
+    return cache[addr]
+
+
+def main():
+    rows = fetch_all()
+    cache = json.loads(CACHE.read_text("utf-8")) if CACHE.exists() else {}
+    shops, seen, ng = [], set(), 0
+    for i, r in enumerate(rows):
+        if r.get("del_flg") == "1":
+            continue
+        key = (r.get("memberstore_id"), r.get("show_name"))
+        if key in seen:
+            continue
+        seen.add(key)
+        lat = lng = None
+        try:
+            if r.get("app_latitude") and r.get("app_longitude"):
+                lat, lng = float(r["app_latitude"]), float(r["app_longitude"])
+        except ValueError:
+            pass
+        if lat is None or not in_shibuya(lat, lng):
+            lat = lng = None
+            for a in (address(r), short_address(address(r))):
+                g = geocode(a, cache) if a else None
+                if g and in_shibuya(g[0], g[1]):
+                    lat, lng = g[0], g[1]
+                    break
+                print(f"  out of area: {r.get('show_name')} {a} {g}")
+        if lat is None:
+            ng += 1
+        if i % 100 == 0:
+            CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=0), "utf-8")
+            print(f"geocode {i}/{len(rows)}")
+        shops.append({
+            "id": r.get("memberstore_id"),
+            "name": r.get("show_name"),
+            "kana": r.get("search_kana_name"),
+            "cat1": r.get("parent_category"),
+            "cat2": r.get("middle_category"),
+            "cat3": r.get("child_category"),
+            "zip": r.get("zip"),
+            "addr": address(r),
+            "bldg": r.get("addr_buil03") or "",
+            "tel": r.get("tel") or "",
+            "start": r.get("start_date"),
+            "lat": lat,
+            "lng": lng,
+        })
+    CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=0), "utf-8")
+    jst = timezone(timedelta(hours=9))
+    OUT.write_text(json.dumps({
+        "updated": datetime.now(jst).isoformat(timespec="seconds"),
+        "source": "https://www.hachi-pay.tokyo/shop/furusato/",
+        "count": len(shops),
+        "shops": shops,
+    }, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    print(f"saved {len(shops)} shops ({ng} without coordinates) -> {OUT}")
+
+
+if __name__ == "__main__":
+    main()
