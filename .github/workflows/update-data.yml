@@ -14,6 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          # 依存ライブラリはスクリプト先頭（PEP 723）に書いているので、スクリプトの変更でキャッシュを作り直す
+          cache-dependency-glob: scripts/*.py
       - name: Fetch shop data
         run: uv run scripts/fetch_shops.py
         env:
